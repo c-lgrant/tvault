@@ -217,8 +217,11 @@ press **Verify Connection** in the console so the capability list is re-read.
 - **`/v1/proxy` does not call private addresses.** An upstream on a loopback,
   private or link-local address, `localhost`, a single-label name or a name under
   `.local`, `.internal`, `.lan` or `.home.arpa` gets `403 upstream_not_allowed`.
-  The Node runtime also resolves the name and checks every address. Set
-  `TV_PROXY_ALLOW_PRIVATE=true` if your upstream is on your own network. The
+  The Node runtime also resolves the name and checks every address. A public
+  upstream must use `https://`, because the credential travels in the request;
+  an `http://` one gets `403 upstream_not_allowed`. Set
+  `TV_PROXY_ALLOW_PRIVATE=true` if your upstream is on your own network: this
+  also allows `http://` upstreams. The
   upstream call resolves the name again, so the connection is not pinned to the
   checked address. A `Host`, `Forwarded` or `X-Forwarded-Host` header is never
   sent upstream: a forwarded one is dropped, and a header template that sets one
@@ -232,6 +235,11 @@ press **Verify Connection** in the console so the capability list is re-read.
   no matching entry is refused (`403 upstream_not_allowed`). When it is not set,
   any public origin is called. A value that is not valid stops the webhook at
   start: a list that cannot be read must not mean "allow all".
+- **GCP service account keys mint tokens at Google only.** The signed
+  assertion is a bearer credential, so the webhook sends it only to a
+  `token_uri` on `https://oauth2.googleapis.com`, `https://accounts.google.com`
+  or `https://www.googleapis.com`. A key that names another host fails with
+  `gcp_mint_failed`.
 - **One-shot tickets on Workers are atomic.** Each ticket nonce is one
   insert-if-absent row in D1, so a ticket cannot be used twice in two colos. The
   cron trigger deletes expired rows, and the Worker also deletes them by itself

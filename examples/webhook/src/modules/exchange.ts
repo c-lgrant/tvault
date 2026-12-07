@@ -211,12 +211,16 @@ export function exchangeModule(): FeatureModule {
         } else if (!(await claimFirstBind(ctx.storage))) {
           return sendError(c, forbidden("Webhook already bound by another exchange."));
         }
-        return c.json({
-          hmacSecret: base64Encode(secret),
-          webhookId,
-          version: WEBHOOK_VERSION,
-          capabilities: registry.capabilities,
-        });
+        return c.json(
+          {
+            hmacSecret: base64Encode(secret),
+            webhookId,
+            version: WEBHOOK_VERSION,
+            capabilities: registry.capabilities,
+          },
+          200,
+          { "Cache-Control": "no-store" },
+        );
       });
 
       app.get("/bind", async (c) => {

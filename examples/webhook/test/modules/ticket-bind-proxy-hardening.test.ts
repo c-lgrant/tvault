@@ -1,4 +1,4 @@
-// Fixes from the December 2026 cryptography audit and webhook review:
+// Hardening of ticket, bind and proxy checks:
 // - purpose and service are checked before the ticket nonce is used (2.12.1),
 // - a non-integer ticket exp is refused,
 // - ${TOKEN} substitution keeps "$" sequences in the credential,

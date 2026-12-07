@@ -189,7 +189,7 @@ export function totpModule(): FeatureModule {
           }
 
           const result = await generateTotpCode(totpSecret, token, meta);
-          return c.json(result, 200, cors);
+          return c.json(result, 200, { ...cors, "Cache-Control": "no-store" });
         } catch (e) {
           return sendError(c, e, cors);
         }
