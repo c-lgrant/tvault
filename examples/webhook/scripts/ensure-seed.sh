@@ -16,6 +16,26 @@
 # includes it.
 set -eu
 
+# Create a seed, store it as the Secret, and print the bind link. Before the
+# first bind, /bind asks for the bind token, which is derived from the seed
+# (src/modules/bindToken.ts), so the first deploy log carries the link. The
+# seed stays in this shell and goes to wrangler and node on stdin only.
+# The link works until the first bind. If other people can read your build
+# log, set TV_BIND_PRINT_LINK=false and take the token from the worker's logs.
+put_new_seed() {
+  seed=$(openssl rand -hex 32)
+  printf "%s" "$seed" | wrangler secret put TV_WEBHOOK_SEED $name_arg
+  if [ "${TV_BIND_PRINT_LINK:-true}" != "false" ] && [ -n "${WEBHOOK_URL:-}" ] && command -v node >/dev/null 2>&1; then
+    link=$(printf "%s" "$seed" | node "$(dirname "$0")/bind-link.mjs" "$WEBHOOK_URL" || true)
+    if [ -n "$link" ]; then
+      echo "ensure-seed: bind link (open it to connect this webhook; it works until the first bind): $link"
+    else
+      echo "ensure-seed: could not make the bind link. Open /bind and take the token from the worker's logs."
+    fi
+  fi
+  seed=""
+}
+
 name_arg=""
 [ -n "${WORKER_NAME:-}" ] && name_arg="--name ${WORKER_NAME}"
 
@@ -35,7 +55,7 @@ if wrangler secret list $name_arg 2>/dev/null | grep -q '"TV_WEBHOOK_SEED"'; the
     done
     if printf "%s" "$body" | grep -q "tv-seed:unset"; then
       echo "ensure-seed: TV_WEBHOOK_SEED exists but is EMPTY — replacing with a fresh 32-byte seed."
-      openssl rand -hex 32 | wrangler secret put TV_WEBHOOK_SEED $name_arg
+      put_new_seed
       echo "ensure-seed: done."
       exit 0
     fi
@@ -45,5 +65,5 @@ if wrangler secret list $name_arg 2>/dev/null | grep -q '"TV_WEBHOOK_SEED"'; the
 fi
 
 echo "ensure-seed: TV_WEBHOOK_SEED not set — generating a 32-byte seed and storing it as a Secret."
-openssl rand -hex 32 | wrangler secret put TV_WEBHOOK_SEED $name_arg
+put_new_seed
 echo "ensure-seed: done."

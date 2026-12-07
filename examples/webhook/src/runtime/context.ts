@@ -63,6 +63,12 @@ export interface WebhookConfig {
    */
   adminSecret?: string;
   /**
+   * Token that /bind and /v1/register-url require before the first bind. Set
+   * via TV_BIND_TOKEN. When absent, the webhook derives one from its
+   * encryption key (bindToken.ts) and logs the bind link for the operator.
+   */
+  bindToken?: string;
+  /**
    * Register the legacy `tv-refresh` module (and advertise the capability).
    * Set via TV_REFRESH_ENABLED=true; absent/anything else leaves it off.
    */

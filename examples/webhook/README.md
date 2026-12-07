@@ -61,8 +61,16 @@ TOKENVAULT_IP=<tv-egress-ip> TUNNEL=ngrok docker compose up --build
 CF_TUNNEL_TOKEN=... TUNNEL=cloudflared docker compose up --build
 ```
 
-Then open `https://<your-public-url>/bind` and click through to connect the
-webhook to Token Vault (the one-time HMAC key exchange).
+Then connect the webhook to Token Vault (the one-time HMAC key exchange):
+
+1. Get the bind token. Before the first bind, the webhook asks for it, so that
+   only you can connect the webhook. The container prints it at start:
+   `docker compose logs webhook | grep '\[bind\]'`.
+2. Open `https://<your-public-url>/bind`, paste the token, and click through.
+   Or open `https://<your-public-url>/bind?token=<token>`.
+
+To choose the token yourself, set `TV_BIND_TOKEN`. After the first bind the
+token has no use: the setup endpoints then need `TV_ADMIN_SECRET`.
 
 For pure local development without Docker:
 
@@ -82,12 +90,16 @@ first deploy and reuses it on every push) and the seed Secret. CLI:
 
 ```bash
 wrangler login
-# Set the seed (encrypted, write-only Secret):
-openssl rand -hex 32 | wrangler secret put TV_WEBHOOK_SEED
 # Deploy — with database_id omitted, this auto-provisions the D1 database on the
-# first run and reuses it thereafter (no id to paste into wrangler.toml):
+# first run and reuses it thereafter (no id to paste into wrangler.toml). It also
+# creates the seed Secret if none exists, and then prints the bind link:
+#   ensure-seed: bind link (...): https://<worker>.workers.dev/bind?token=...
 npm run deploy
 ```
+
+Before the first bind, `/bind` asks for the bind token. If you lost the link,
+open `/bind`: the worker writes a `[bind]` line with the token to its logs
+(dashboard **Logs** tab, or `npx wrangler tail`). Paste the token on the page.
 
 See [`deploy/cloudflare/README.md`](deploy/cloudflare/README.md) and
 [`deploy/cloudflare/TUTORIAL.md`](deploy/cloudflare/TUTORIAL.md) for detail.

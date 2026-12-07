@@ -273,18 +273,23 @@ your vault **without a browser**, reusing your admin context's session.
 
 | Command | Purpose |
 |---------|---------|
-| `wh bind --url <webhook-url>` | Fetch the one-time code from the running webhook and bind it to your vault — no browser. |
+| `wh bind --url <bind-link>` | Fetch the one-time code from the running webhook and bind it to your vault — no browser. Before the first bind, pass the bind link (`https://<webhook>/bind?token=...`), with the token from the webhook's logs. |
 | `wh status` (`stat`) | Show the control plane's view of the webhook (mode, URL, last health check, capabilities) plus a direct health probe from this machine. |
 
 Typical first run:
 
 ```bash
 cd examples/webhook && docker compose up -d --build
-tvault webhook bind --url https://my-webhook.example.com
+docker compose logs webhook | grep '\[bind\]'   # the bind token
+tvault webhook bind --url 'https://my-webhook.example.com/bind?token=<token>'
 ```
 
 ### Upgrading
 
+- **Webhook 2.13.0 asks for a bind token before the first bind.** A webhook
+  that is already bound is not affected. For a new webhook, take the token from
+  the `[bind]` line in its logs. Paste it on `/bind`, or pass
+  `--url 'https://<webhook>/bind?token=<token>'` to `tvault webhook bind`.
 - **`tvault webhook init`, `up` and `down` were removed**, along with the
   published `ghcr.io/c-lgrant/tvault-webhook` image (it was the old Python
   webhook). Run the reference webhook with `docker compose up -d --build` in

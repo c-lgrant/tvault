@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,16 +17,36 @@ type RegisterInfo struct {
 	ExpiresIn      int
 }
 
+// ErrBindRefused means the webhook refused to issue a code (403): either it is
+// not bound yet and the bind token was missing or wrong, or it is already bound.
+var ErrBindRefused = errors.New("webhook /v1/register-url returned 403: the bind token is missing or wrong, or the webhook is already bound")
+
 // FetchRegisterURL calls GET {webhookURL}/v1/register-url and parses out the
 // one-time code, the webhook's self-reported public URL, and the HMAC secret
-// hash (carried in the registrationUrl query string).
-func FetchRegisterURL(hc *http.Client, webhookURL string) (*RegisterInfo, error) {
+// hash (carried in the registrationUrl query string). bindToken, when set, goes
+// in the x-tv-bind-token header: an unbound webhook asks for it.
+func FetchRegisterURL(hc *http.Client, webhookURL, bindToken string) (*RegisterInfo, error) {
 	base := strings.TrimRight(webhookURL, "/")
-	resp, err := hc.Get(base + "/v1/register-url")
+	req, err := http.NewRequest(http.MethodGet, base+"/v1/register-url", nil)
+	if err != nil {
+		return nil, fmt.Errorf("building request: %w", err)
+	}
+	if bindToken != "" {
+		req.Header.Set("x-tv-bind-token", bindToken)
+	}
+	// Never follow a redirect: Go would send the bind token header on to the
+	// new address, which can be another host or plain http. A redirect then
+	// ends as a non-200 answer below.
+	noRedirect := *hc
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := noRedirect.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("reaching webhook: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden {
+		return nil, ErrBindRefused
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("webhook /v1/register-url returned %d", resp.StatusCode)
 	}

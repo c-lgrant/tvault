@@ -147,6 +147,12 @@ screen are expected and don't block anything.
    (or just `/bind` if you pinned the variable in Step 2b, or click the bind link
    on the onboarding screen).
 
+   Before the first bind, the page asks for the bind token. Copy it from the
+   worker's logs and paste it on the page: the page writes a `[bind]` line with
+   the token each time it asks. Use the dashboard **Logs** tab or
+   `npx wrangler tail`. The first deploy's build log also prints the bind link
+   (`ensure-seed: bind link ...`).
+
 2. The bind page shows **"Binding to: `https://tokenvault.one`"**. **Confirm it
    says `tokenvault.one`, not `tokenvault.uk`** before continuing. (Whoever
    receives this code can exchange it for the HMAC secret, so this confirmation is
@@ -226,7 +232,8 @@ is working.
 2. **Seed** — auto-provisioned as a `TV_WEBHOOK_SEED` Secret at deploy (or set it
    by hand); required before bind.
 3. **Target the right Token Vault** (dev via `?tv=` or the pinned variable).
-4. **Bind** at `/bind` — confirm the destination, let the server-to-server
+4. **Bind** at `/bind` with the bind token (from the worker's `[bind]` log
+   line, or the build log) — confirm the destination, let the server-to-server
    exchange complete.
 5. **Verify** with a stored credential + an agent fetch.
 
