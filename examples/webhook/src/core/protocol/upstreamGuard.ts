@@ -187,6 +187,12 @@ export async function assertPublicUpstream(
   url: URL,
 ): Promise<void> {
   if (ctx.config.proxyAllowPrivate) return;
+  // The credential travels in the request, so a public upstream must use TLS.
+  if (url.protocol !== "https:") {
+    throw upstreamNotAllowed(
+      "This webhook calls public upstreams over https only. Its operator can set TV_PROXY_ALLOW_PRIVATE=true to allow http.",
+    );
+  }
   const refuse = () =>
     upstreamNotAllowed(
       "This webhook does not call private addresses. Its operator can set TV_PROXY_ALLOW_PRIVATE=true to allow them.",

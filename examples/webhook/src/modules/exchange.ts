@@ -18,7 +18,7 @@ import { forbidden, invalidRequest } from "../core/protocol/errors.ts";
 import { WEBHOOK_VERSION } from "../core/protocol/types.ts";
 import { readJsonBody } from "../core/middleware/body.ts";
 import { sendError } from "../core/middleware/respond.ts";
-import { isBound, markBound } from "./bindState.ts";
+import { claimFirstBind, isBound, markBound } from "./bindState.ts";
 import { pageHead, escapeHtml } from "./pageChrome.ts";
 import { resolveExternalUrl, resolveFrontend, seedFix } from "./webhookLinks.ts";
 import { BIND_CODES_COLLECTION } from "../runtime/context.ts";
@@ -76,9 +76,17 @@ async function issueCode(storage: StorageAdapter): Promise<string> {
 
 // Consume a code exactly once. Deletes on any hit (used OR expired) so stale
 // entries are cleaned on access; returns true only if it existed and is unexpired.
+//
+// Two concurrent requests with one code must not both pass. Where the adapter
+// has setIfUnchanged, a conditional write marks the code used, and only the
+// request that wins that write continues.
 async function consumeCode(storage: StorageAdapter, code: string): Promise<boolean> {
   const doc = await storage.get(CODE_COLLECTION, code);
-  if (!doc) return false;
+  if (!doc || doc.used === true) return false;
+  if (storage.setIfUnchanged) {
+    const won = await storage.setIfUnchanged(CODE_COLLECTION, code, doc, { ...doc, used: true });
+    if (!won) return false;
+  }
   await storage.delete(CODE_COLLECTION, code);
   return typeof doc.exp === "number" && doc.exp >= Date.now();
 }
@@ -182,7 +190,14 @@ export function exchangeModule(): FeatureModule {
         // exchange.
         const secret = await ctx.secrets.hmacSecret();
         const webhookId = await ctx.secrets.webhookId();
-        await markBound(ctx.storage);
+        // guardBound let this request through, so the webhook is unbound or
+        // the caller gave the admin secret. A first bind claims the seal with
+        // an atomic insert: of two exchanges with two valid codes, one wins.
+        if (await isBound(ctx.storage)) {
+          await markBound(ctx.storage);
+        } else if (!(await claimFirstBind(ctx.storage))) {
+          return sendError(c, forbidden("Webhook already bound by another exchange."));
+        }
         return c.json({
           hmacSecret: base64Encode(secret),
           webhookId,

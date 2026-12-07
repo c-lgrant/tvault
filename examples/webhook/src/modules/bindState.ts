@@ -26,3 +26,15 @@ export async function isBound(storage: StorageAdapter): Promise<boolean> {
 export async function markBound(storage: StorageAdapter): Promise<void> {
   await storage.set("meta", "bind_state", { bound: true, boundAt: Date.now() });
 }
+
+/**
+ * Claim the first bind with an atomic insert. Two exchanges that both passed
+ * the unbound check race here, and only one gets true. An adapter without
+ * setIfAbsent falls back to a plain write.
+ */
+export async function claimFirstBind(storage: StorageAdapter): Promise<boolean> {
+  const doc = { bound: true, boundAt: Date.now() };
+  if (storage.setIfAbsent) return storage.setIfAbsent("meta", "bind_state", doc);
+  await storage.set("meta", "bind_state", doc);
+  return true;
+}

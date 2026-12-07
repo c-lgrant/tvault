@@ -8,7 +8,7 @@ import { denylist } from "../core/middleware/denylist.ts";
 import { readJsonBody } from "../core/middleware/body.ts";
 import { sendError } from "../core/middleware/respond.ts";
 import { alreadyExists, invalidRequest, setupRequired, ticketInvalid } from "../core/protocol/errors.ts";
-import { verifyTicket } from "../core/protocol/tickets.ts";
+import { consumeTicketNonce, verifyTicketSignature } from "../core/protocol/tickets.ts";
 import { buildEncryptedTokenDocument, EXTRA_SENSITIVE_FIELDS } from "../core/protocol/tokendoc.ts";
 import { SENSITIVE_FIELDS } from "../core/protocol/types.ts";
 import { parseTotpUri, totpDescriptors } from "../core/protocol/totpUri.ts";
@@ -44,14 +44,16 @@ export function storeModule(): FeatureModule {
           if (!tokenData) return sendError(c, invalidRequest("Missing 'tokenData'"), cors);
 
           const secret = await ctx.secrets.hmacSecret();
-          const payload = await verifyTicket(ticket, secret, ctx.replay);
+          const payload = await verifyTicketSignature(ticket, secret);
 
+          // Purpose and service before the nonce (spec 2.12.1).
           if (payload.pur !== "store") {
             return sendError(c, ticketInvalid("Ticket purpose must be 'store'"), cors);
           }
           if (payload.svc !== service) {
             return sendError(c, ticketInvalid(`Ticket is for service '${payload.svc}', not '${service}'`), cors);
           }
+          await consumeTicketNonce(payload, ctx.replay);
 
           // Existing doc (create-only conflict, createdAt preservation).
           const existing = await ctx.storage.get("tokens", service);
