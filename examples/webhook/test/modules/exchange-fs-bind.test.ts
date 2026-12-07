@@ -20,6 +20,7 @@ import { MemoryReplayGuard } from "../../src/adapters/replay/memory.ts";
 import { runStartup } from "../../src/runtime/startup.ts";
 import { applyPendingMigrations, CURRENT_SCHEMA_VERSION } from "../../src/migrations/index.ts";
 import { isBound, markBound } from "../../src/modules/bindState.ts";
+import { bindToken } from "../../src/modules/bindToken.ts";
 import { TIMESTAMP_TOLERANCE, WEBHOOK_VERSION } from "../../src/core/protocol/types.ts";
 import type { RuntimeContext, WebhookConfig } from "../../src/runtime/context.ts";
 
@@ -50,9 +51,14 @@ describe("FS adapter — bind/seal flow (regression: _bind_codes must be provisi
       const ctx = await fsCtx(dir, "admin-xyz");
       const app = createApp(ctx, allModules());
 
+      // Before the first bind, register-url needs the bind token. With no
+      // TV_BIND_TOKEN set, the token is derived from the file-stored key.
+      expect((await app.request("http://localhost/v1/register-url")).status).toBe(403);
       // register-url on an unbound webhook issues a one-time code (this is the
       // call that 500'd before the fix).
-      const reg = await app.request("http://localhost/v1/register-url");
+      const reg = await app.request("http://localhost/v1/register-url", {
+        headers: { "x-tv-bind-token": await bindToken(ctx) },
+      });
       expect(reg.status).toBe(200);
       const { code } = (await reg.json()) as { code: string };
       expect(typeof code).toBe("string");

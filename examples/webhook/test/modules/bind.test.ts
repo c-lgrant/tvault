@@ -9,11 +9,11 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/core/app.ts";
 import { exchangeModule } from "../../src/modules/exchange.ts";
 import { seedDerivedSecrets } from "../../src/adapters/secrets/seedDerived.ts";
-import { makeContext } from "../conformance/_harness.ts";
+import { makeContext, TEST_BIND_TOKEN } from "../conformance/_harness.ts";
 
 const secret = crypto.getRandomValues(new Uint8Array(32)) as Uint8Array<ArrayBuffer>;
 
-const HOST = { "x-forwarded-host": "wh.example" };
+const HOST = { "x-forwarded-host": "wh.example", "x-tv-bind-token": TEST_BIND_TOKEN };
 const JSON_HDR = { "content-type": "application/json", ...HOST };
 
 async function issueCode(app: ReturnType<typeof createApp>): Promise<string> {
@@ -40,9 +40,7 @@ function exchange(
 async function bindHtml(query = ""): Promise<string> {
   const ctx = makeContext({ hmacSecret: secret }); // tokenvaultFrontendUrl = https://tokenvault.test
   const app = createApp(ctx, [exchangeModule()]);
-  const res = await app.request(`https://wh.example/bind${query}`, {
-    headers: { "x-forwarded-host": "wh.example" },
-  });
+  const res = await app.request(`https://wh.example/bind${query}`, { headers: HOST });
   expect(res.status).toBe(200);
   return res.text();
 }

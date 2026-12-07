@@ -24,6 +24,7 @@ start_server() {
     TOKENVAULT_FRONTEND_URL="http://127.0.0.1:${PORT}" \
     PORT="${PORT}" \
     TUNNEL=none \
+    TV_BIND_TOKEN="smoke-bind-token-0123456789" \
     "$@" \
     npx tsx src/runtime/node.ts &
   SERVER_PID=$!

@@ -22,6 +22,8 @@
 //                            send that credential to ("*" = every service). Unset = no
 //                            allowlist. Not valid JSON = the webhook does not start.
 //   TV_PROXY_ALLOW_PRIVATE  "true" lets /v1/proxy call private addresses (default off)
+//   TV_BIND_TOKEN         token that /bind and /v1/register-url require before the
+//                            first bind (default: derived from the encryption key)
 //   TV_REPLAY_NONCES      Workers only: "cache" keeps ticket nonces in the per-colo
 //                            cache (best effort) instead of D1 (atomic, the default)
 
@@ -84,6 +86,12 @@ export function configFromEnv(get: Getenv): WebhookConfig {
   }
 
   const adminSecret = get("TV_ADMIN_SECRET");
+  const bindToken = get("TV_BIND_TOKEN")?.trim();
+  // A short token can be guessed, and it is the only check before the first
+  // bind. Stop at start rather than accept it.
+  if (bindToken && bindToken.length < 16) {
+    throw new Error("TV_BIND_TOKEN must be at least 16 characters. Generate one with: openssl rand -hex 16");
+  }
   const tvRefreshEnabled = get("TV_REFRESH_ENABLED")?.trim().toLowerCase() === "true";
 
   const ratePerMinute = Number(get("TV_RATE_LIMIT_PER_MINUTE"));
@@ -114,6 +122,7 @@ export function configFromEnv(get: Getenv): WebhookConfig {
     ...(externalUrl ? { externalUrl } : {}),
     ...(oauthProviders ? { oauthProviders } : {}),
     ...(adminSecret ? { adminSecret } : {}),
+    ...(bindToken ? { bindToken } : {}),
     ...(rateLimit ? { rateLimit } : {}),
     ...(tvRefreshEnabled ? { tvRefreshEnabled } : {}),
     ...(proxyAllowedOrigins ? { proxyAllowedOrigins } : {}),

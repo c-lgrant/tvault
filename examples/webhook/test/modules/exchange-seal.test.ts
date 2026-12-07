@@ -9,11 +9,11 @@ import { createApp } from "../../src/core/app.ts";
 import { exchangeModule } from "../../src/modules/exchange.ts";
 import { isBound } from "../../src/modules/bindState.ts";
 import { configFromEnv } from "../../src/runtime/config.ts";
-import { makeContext } from "../conformance/_harness.ts";
+import { makeContext, TEST_BIND_TOKEN } from "../conformance/_harness.ts";
 
 const secret = crypto.getRandomValues(new Uint8Array(32)) as Uint8Array<ArrayBuffer>;
 
-const HOST = { "x-forwarded-host": "wh.example" };
+const HOST = { "x-forwarded-host": "wh.example", "x-tv-bind-token": TEST_BIND_TOKEN };
 const JSON_HDR = { "content-type": "application/json", ...HOST };
 
 async function issueCode(app: ReturnType<typeof createApp>): Promise<string> {

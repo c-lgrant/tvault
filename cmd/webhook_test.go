@@ -64,6 +64,59 @@ func TestWebhookBind(t *testing.T) {
 	}
 }
 
+func TestSplitBindLink(t *testing.T) {
+	cases := []struct{ in, url, token string }{
+		{"https://wh.example.com", "https://wh.example.com", ""},
+		{"wh.example.com/", "https://wh.example.com", ""},
+		{"https://wh.example.com/bind?token=abc&tv=https%3A%2F%2Ftv", "https://wh.example.com", "abc"},
+		{"https://wh.example.com/sub/bind?token=abc", "https://wh.example.com/sub", "abc"},
+		{"https://wh.example.com/bind", "https://wh.example.com", ""},
+	}
+	for _, c := range cases {
+		u, tok := splitBindLink(c.in)
+		if u != c.url || tok != c.token {
+			t.Errorf("splitBindLink(%q) = %q, %q; want %q, %q", c.in, u, tok, c.url, c.token)
+		}
+	}
+}
+
+func TestWebhookBindSendsTokenFromBindLink(t *testing.T) {
+	var gotToken string
+	wh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/health":
+			w.Write([]byte(`{"status":"healthy"}`))
+		case "/v1/register-url":
+			gotToken = r.Header.Get("x-tv-bind-token")
+			if gotToken == "" {
+				w.WriteHeader(403)
+				return
+			}
+			w.Write([]byte(`{"registrationUrl":"https://tv.example/register?hmac_hash=h1","code":"c1","expiresIn":60,"webhookUrl":"http://` + r.Host + `"}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(wh.Close)
+	cp := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"status":"ok","vaultMode":"webhook","webhookCapabilities":[]}`))
+	})
+	setupContext(t, &config.Context{Type: "key", APIURL: cp.srv.URL, APIKey: "tvkey_k", Identity: "me"})
+	origHTTP := webhookHTTP
+	defer func() { webhookHTTP = origHTTP }()
+	webhookHTTP = wh.Client()
+
+	if _, _, err := run(t, "webhook", "bind", "--url", wh.URL); err == nil || !strings.Contains(err.Error(), "bind token") {
+		t.Errorf("plain URL on an unbound webhook: err = %v, want a bind token error", err)
+	}
+	if _, _, err := run(t, "webhook", "bind", "--url", wh.URL+"/bind?token=tok-abc"); err != nil {
+		t.Fatalf("bind link: %v", err)
+	}
+	if gotToken != "tok-abc" {
+		t.Errorf("token sent = %q, want tok-abc", gotToken)
+	}
+}
+
 func TestWebhookBindRequiresHTTPS(t *testing.T) {
 	setupContext(t, &config.Context{Type: "key", APIURL: "http://127.0.0.1:1", APIKey: "tvkey_k", Identity: "me"})
 	_, _, err := run(t, "webhook", "bind", "--url", "http://wh.example.com")

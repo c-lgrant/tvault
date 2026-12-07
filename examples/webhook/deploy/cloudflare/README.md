@@ -38,7 +38,13 @@ Then bind:
    `https://<your-worker>.workers.dev/bind`; with no seed set it shows a setup
    page that walks you through adding `TV_WEBHOOK_SEED` as a Workers Secret
    (dashboard deep link + the exact `wrangler secret put` command).
-5. **Bind to Token Vault** — on `/bind`, click **Connect**. It mints a one-time
+5. **Open the bind link.** Before the first bind, `/bind` asks for the bind
+   token, so that only you can connect the webhook. The first deploy prints
+   the link (`ensure-seed: bind link ...`) in the build log. Otherwise, open
+   `/bind`: the webhook writes the link to its logs (dashboard **Workers &
+   Pages** > this worker > **Logs**, or `npx wrangler tail`). Look for the line
+   that starts with `[bind]`.
+6. **Bind to Token Vault** — on `/bind`, click **Connect**. It mints a one-time
    code and redirects to Token Vault's `/vault/webhook-bind`, which calls
    `POST /v1/exchange` to fetch the HMAC secret and verifies its hash. Done — the
    control plane is paired with your webhook.

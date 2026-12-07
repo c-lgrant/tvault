@@ -80,7 +80,11 @@ async function main(): Promise<void> {
 
   // ── Exchange (obtain the HMAC secret) ───────────────────────────────────
   console.log("exchange:");
-  const regResp = await fetch(`${BASE}/v1/register-url`);
+  const unproven = await fetch(`${BASE}/v1/register-url`);
+  assert(unproven.status === 403, "register-url without the bind token → 403");
+  const regResp = await fetch(`${BASE}/v1/register-url`, {
+    headers: { "x-tv-bind-token": "smoke-bind-token-0123456789" },
+  });
   const reg = (await regResp.json()) as { code: string };
   assert(typeof reg.code === "string" && reg.code.length > 0, "register-url issued a code");
   const exResp = await fetch(`${BASE}/v1/exchange`, {

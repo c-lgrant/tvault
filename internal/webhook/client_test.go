@@ -1,6 +1,7 @@
 package webhook
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,7 +21,7 @@ func TestFetchRegisterURL(t *testing.T) {
 		}`))
 	}))
 	defer srv.Close()
-	info, err := FetchRegisterURL(srv.Client(), srv.URL)
+	info, err := FetchRegisterURL(srv.Client(), srv.URL, "")
 	if err != nil {
 		t.Fatalf("FetchRegisterURL: %v", err)
 	}
@@ -29,12 +30,29 @@ func TestFetchRegisterURL(t *testing.T) {
 	}
 }
 
+func TestFetchRegisterURLBindToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("x-tv-bind-token") != "tok-1234567890abcdef" {
+			w.WriteHeader(403)
+			return
+		}
+		w.Write([]byte(`{"registrationUrl":"https://tv/x?hmac_hash=H","code":"c1","expiresIn":300,"webhookUrl":"https://wh"}`))
+	}))
+	defer srv.Close()
+	if _, err := FetchRegisterURL(srv.Client(), srv.URL, ""); !errors.Is(err, ErrBindRefused) {
+		t.Errorf("without the token: err = %v, want ErrBindRefused", err)
+	}
+	if _, err := FetchRegisterURL(srv.Client(), srv.URL, "tok-1234567890abcdef"); err != nil {
+		t.Errorf("with the token: %v", err)
+	}
+}
+
 func TestFetchRegisterURLIncomplete(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"registrationUrl":"https://x/?code=c1","code":"","webhookUrl":""}`))
 	}))
 	defer srv.Close()
-	if _, err := FetchRegisterURL(srv.Client(), srv.URL); err == nil {
+	if _, err := FetchRegisterURL(srv.Client(), srv.URL, ""); err == nil {
 		t.Error("incomplete register-url response should error")
 	}
 }
@@ -64,7 +82,7 @@ func TestFetchRegisterURLNon200(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	if _, err := FetchRegisterURL(srv.Client(), srv.URL); err == nil {
+	if _, err := FetchRegisterURL(srv.Client(), srv.URL, ""); err == nil {
 		t.Error("non-200 should error")
 	}
 }
@@ -84,7 +102,7 @@ func TestFetchRegisterURLBadJSON(t *testing.T) {
 		w.Write([]byte(`not json`))
 	}))
 	defer srv.Close()
-	if _, err := FetchRegisterURL(srv.Client(), srv.URL); err == nil {
+	if _, err := FetchRegisterURL(srv.Client(), srv.URL, ""); err == nil {
 		t.Error("bad JSON should error")
 	}
 }

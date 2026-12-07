@@ -20,7 +20,7 @@ import { signTicket, verifyTicketSignature } from "../../src/core/protocol/ticke
 import { computeRequestSignature } from "../../src/core/protocol/hmac.ts";
 import { utf8 } from "../../src/core/crypto/encoding.ts";
 import type { TicketPayload } from "../../src/core/protocol/types.ts";
-import { makeContext } from "../conformance/_harness.ts";
+import { makeContext, TEST_BIND_TOKEN } from "../conformance/_harness.ts";
 
 const secret = crypto.getRandomValues(new Uint8Array(32)) as Uint8Array<ArrayBuffer>;
 
@@ -150,7 +150,7 @@ describe("GCP service account token_uri", () => {
 });
 
 describe("bind races", () => {
-  const HOST = { "x-forwarded-host": "wh.example" };
+  const HOST = { "x-forwarded-host": "wh.example", "x-tv-bind-token": TEST_BIND_TOKEN };
 
   async function issueCode(app: ReturnType<typeof createApp>): Promise<string> {
     const res = await app.request("https://wh.example/v1/register-url", { headers: HOST });

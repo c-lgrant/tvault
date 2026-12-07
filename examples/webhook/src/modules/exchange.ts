@@ -19,6 +19,7 @@ import { WEBHOOK_VERSION } from "../core/protocol/types.ts";
 import { readJsonBody } from "../core/middleware/body.ts";
 import { sendError } from "../core/middleware/respond.ts";
 import { claimFirstBind, isBound, markBound } from "./bindState.ts";
+import { bindLink, bindTokenMatches } from "./bindToken.ts";
 import { pageHead, escapeHtml } from "./pageChrome.ts";
 import { resolveExternalUrl, resolveFrontend, seedFix } from "./webhookLinks.ts";
 import { BIND_CODES_COLLECTION } from "../runtime/context.ts";
@@ -31,19 +32,12 @@ const CODE_TTL_MS = 300_000;
 
 // Guard: once a webhook is bound, setup endpoints require the admin secret.
 // If TV_ADMIN_SECRET is unset, the webhook is fully sealed after first bind —
-// that is the intended safe default. Returns a 403 Response on failure or null
-// when the caller is permitted to proceed.
-async function guardBound(
-  c: Context<AppEnv>,
-  ctx: RuntimeContext,
-): Promise<Response | null> {
-  const access = await bindAccess(c, ctx);
-  return access instanceof Response ? access : null;
-}
-
-// Why the caller may proceed: the webhook was unbound when checked, or the
-// caller gave the admin secret. /v1/exchange needs the reason, because a
-// second read of the bind state can change between the check and the write.
+// that is the intended safe default. Returns a 403 Response on failure, or why
+// the caller may proceed: the webhook was unbound when checked, or the caller
+// gave the admin secret. Before the first bind, /bind and /v1/register-url
+// also need the bind token (bindToken.ts). /v1/exchange needs the reason,
+// because a second read of the bind state can change between the check and
+// the write.
 async function bindAccess(
   c: Context<AppEnv>,
   ctx: RuntimeContext,
@@ -122,6 +116,29 @@ receives a one-time code that completes the key exchange.</p>
 <a class="btn" href="${regUrl}">Connect to Token Vault</a>
 </body></html>`;
 
+// Shown before the first bind when /bind has no valid bind token. The webhook
+// has just logged the bind link; the operator opens it, or pastes the token.
+const BIND_TOKEN_PAGE = (externalUrl: string, tv: string | undefined) => `<!doctype html>
+<html lang="en"><head>${pageHead()}</head><body>
+<h1>Prove that you own this webhook</h1>
+<p>This webhook (<code>${escapeHtml(externalUrl)}</code>) is not connected yet. Before
+the first connection, it asks for its bind token, so that only you can connect it.</p>
+<p>The webhook just wrote its bind link to its logs. Open that link, or paste the
+token below.</p>
+<ul>
+<li><strong>Cloudflare Workers:</strong> open the dashboard, then <strong>Workers &amp; Pages</strong>,
+this worker, <strong>Logs</strong>. Or run <code>npx wrangler tail</code> and reload this page.</li>
+<li><strong>Docker:</strong> run <code>docker logs</code> for the webhook container.</li>
+<li><strong>Your own token:</strong> if you set <code>TV_BIND_TOKEN</code>, paste that value.</li>
+</ul>
+<p>Look for the line that starts with <code>[bind]</code>.</p>
+<form method="get" action="/bind">
+<label>Bind token <input name="token" autocomplete="off" spellcheck="false" required></label>
+${tv ? `<input type="hidden" name="tv" value="${escapeHtml(tv)}">` : ""}
+<button class="btn" type="submit">Continue</button>
+</form>
+</body></html>`;
+
 // Shown when no seed exists yet: the webhook can't derive its HMAC secret, so it
 // can't bind. The seed is set as a Workers Secret (the deploy script auto-
 // provisions it when the build token allows; otherwise set it by hand). The
@@ -165,14 +182,26 @@ export function exchangeModule(): FeatureModule {
         // Seal check FIRST: a bound webhook must return 403 before any config
         // resolution, so an unauthenticated caller can't probe config state
         // (e.g. a misconfig 400) through a sealed endpoint.
-        const blocked = await guardBound(c, ctx);
-        if (blocked) return blocked;
+        const access = await bindAccess(c, ctx);
+        if (access instanceof Response) return access;
         const externalUrl = resolveExternalUrl(c, ctx.config);
         if (!externalUrl) {
           return sendError(
             c,
             invalidRequest("Could not determine external URL. Set EXTERNAL_URL."),
           );
+        }
+        // Before the first bind, only the operator gets a code (bindToken.ts).
+        if (access === "unbound") {
+          const provided = c.req.header("x-tv-bind-token") ?? c.req.query("token");
+          if (!(await bindTokenMatches(ctx, provided))) {
+            return sendError(
+              c,
+              forbidden(
+                "Before the first bind, send the bind token in the x-tv-bind-token header. Open /bind to log the bind link, or set TV_BIND_TOKEN.",
+              ),
+            );
+          }
         }
         const code = await issueCode(ctx.storage);
         const hash = await ctx.secrets.hmacSecretHash();
@@ -227,8 +256,8 @@ export function exchangeModule(): FeatureModule {
         // Seal check FIRST: a bound webhook stays sealed even if it later loses
         // its seed (misconfigured). Checking config before the seal would serve
         // the setup page to unauthenticated callers on a bound-but-broken webhook.
-        const blocked = await guardBound(c, ctx);
-        if (blocked) return blocked;
+        const access = await bindAccess(c, ctx);
+        if (access instanceof Response) return access;
         const externalUrl = resolveExternalUrl(c, ctx.config);
         if (!externalUrl) {
           return c.html("<h1>Webhook misconfigured</h1><p>EXTERNAL_URL is not set.</p>", 500);
@@ -237,6 +266,16 @@ export function exchangeModule(): FeatureModule {
         // failing opaquely.
         if (!(await ctx.secrets.isConfigured())) {
           return c.html(SETUP_PAGE(externalUrl), 503);
+        }
+        // Before the first bind, only the operator gets a code. Without the
+        // token, log the bind link (operator-only logs) and ask for it.
+        const providedToken = c.req.query("token") ?? c.req.header("x-tv-bind-token");
+        if (access === "unbound" && !(await bindTokenMatches(ctx, providedToken))) {
+          const tv = c.req.query("tv");
+          console.log(
+            `[bind] This webhook is not bound yet. Open this bind link to connect it: ${await bindLink(ctx, externalUrl, tv)}`,
+          );
+          return c.html(BIND_TOKEN_PAGE(externalUrl, tv), 401);
         }
         const frontend = resolveFrontend(c, ctx.config);
         const code = await issueCode(ctx.storage);
