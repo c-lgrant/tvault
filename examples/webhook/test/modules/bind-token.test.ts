@@ -37,8 +37,36 @@ describe("/bind before the first bind", () => {
     expect(html).not.toContain(TEST_BIND_TOKEN);
     expect(await codeCount(ctx)).toBe(0);
     const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[bind]"));
-    expect(line).toContain(`https://wh.example/bind?token=${TEST_BIND_TOKEN}`);
-    expect(line).toContain("tv=https%3A%2F%2Ftokenvault.test");
+    expect(line).toContain(`Bind token: ${TEST_BIND_TOKEN} `);
+    expect(line).toContain(`/bind?token=${TEST_BIND_TOKEN} on your webhook's URL`);
+  });
+
+  it("builds the log line from trusted values only, never the request's host or tv", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { ctx, app } = setup();
+    await app.request("https://wh.example/bind?tv=https://evil.example", {
+      headers: { "x-forwarded-host": "evil.example", host: "evil.example" },
+    });
+    let line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[bind]"));
+    expect(line).toBeDefined();
+    expect(line).not.toContain("evil");
+    // With EXTERNAL_URL configured, the line carries the full link on that URL.
+    log.mockClear();
+    const withUrl = makeContext({ hmacSecret: secret });
+    withUrl.config.externalUrl = "https://wh.real";
+    await createApp(withUrl, [exchangeModule()]).request("https://wh.example/bind", {
+      headers: { "x-forwarded-host": "evil.example" },
+    });
+    line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[bind]"));
+    expect(line).toContain(`open https://wh.real/bind?token=${TEST_BIND_TOKEN}`);
+    expect(line).not.toContain("evil");
+  });
+
+  it("keeps the request's tv in the token form, so the paste flow binds to it", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { app } = setup();
+    const html = await (await app.request("https://wh.example/bind?tv=https://tokenvault.test", { headers: HOST })).text();
+    expect(html).toContain('<input type="hidden" name="tv" value="https://tokenvault.test">');
   });
 
   it("with a wrong token: 401 and no code", async () => {

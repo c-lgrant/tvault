@@ -63,10 +63,11 @@ CF_TUNNEL_TOKEN=... TUNNEL=cloudflared docker compose up --build
 
 Then connect the webhook to Token Vault (the one-time HMAC key exchange):
 
-1. Get the bind link. Before the first bind, the webhook asks for a bind token,
-   so that only you can connect it. The container prints the link at start:
+1. Get the bind token. Before the first bind, the webhook asks for it, so that
+   only you can connect the webhook. The container prints it at start:
    `docker compose logs webhook | grep '\[bind\]'`.
-2. Open the link (`https://<your-public-url>/bind?token=...`) and click through.
+2. Open `https://<your-public-url>/bind`, paste the token, and click through.
+   Or open `https://<your-public-url>/bind?token=<token>`.
 
 To choose the token yourself, set `TV_BIND_TOKEN`. After the first bind the
 token has no use: the setup endpoints then need `TV_ADMIN_SECRET`.
@@ -97,8 +98,8 @@ npm run deploy
 ```
 
 Before the first bind, `/bind` asks for the bind token. If you lost the link,
-open `/bind`: the worker writes a `[bind]` line with the link to its logs
-(dashboard **Logs** tab, or `npx wrangler tail`).
+open `/bind`: the worker writes a `[bind]` line with the token to its logs
+(dashboard **Logs** tab, or `npx wrangler tail`). Paste the token on the page.
 
 See [`deploy/cloudflare/README.md`](deploy/cloudflare/README.md) and
 [`deploy/cloudflare/TUTORIAL.md`](deploy/cloudflare/TUTORIAL.md) for detail.

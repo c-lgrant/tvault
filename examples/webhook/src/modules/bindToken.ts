@@ -39,13 +39,16 @@ export async function bindTokenMatches(
   return constantTimeEqual(await sha256Hex(provided), await sha256Hex(expected));
 }
 
-/** The bind link that the operator opens: /bind with the token. */
-export async function bindLink(
-  ctx: Pick<RuntimeContext, "config" | "secrets">,
-  base: string,
-  tv?: string,
-): Promise<string> {
-  const qs = new URLSearchParams({ token: await bindToken(ctx) });
-  if (tv) qs.set("tv", tv);
-  return `${base.replace(/\/$/, "")}/bind?${qs.toString()}`;
+/**
+ * The "[bind]" log line for the operator. Built from trusted values only: the
+ * token, and the configured EXTERNAL_URL when set. Never from request headers
+ * or query parameters, which the caller controls.
+ */
+export async function bindLogLine(ctx: Pick<RuntimeContext, "config" | "secrets">): Promise<string> {
+  const token = await bindToken(ctx);
+  const path = `/bind?${new URLSearchParams({ token }).toString()}`;
+  const open = ctx.config.externalUrl
+    ? `open ${ctx.config.externalUrl.replace(/\/$/, "")}${path}`
+    : `open ${path} on your webhook's URL`;
+  return `[bind] This webhook is not bound yet. Bind token: ${token} . To connect it, paste the token on the /bind page, or ${open}`;
 }

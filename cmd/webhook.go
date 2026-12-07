@@ -43,8 +43,8 @@ var webhookBindCmd = &cobra.Command{
 it to your vault. Deploy the reference webhook first (see examples/webhook).
 
 Before the first bind, the webhook asks for its bind token. Pass the bind link
-as --url (https://<webhook>/bind?token=...). The webhook writes the link to its
-logs (a line that starts with [bind]) at start (Node) or when /bind is opened.`,
+as --url (https://<webhook>/bind?token=<token>). The webhook writes the token to
+its logs (a line that starts with [bind]) at start (Node) or when /bind is opened.`,
 	Args: cobra.NoArgs,
 	RunE: runWebhookBind,
 }
@@ -119,7 +119,7 @@ func runWebhookBind(cmd *cobra.Command, _ []string) error {
 	info, err := webhook.FetchRegisterURL(webhookHTTP, whURL, bindToken)
 	if errors.Is(err, webhook.ErrBindRefused) {
 		return &clierr.CLIError{Kind: clierr.KindUser, Command: cmd.CommandPath(), Message: err.Error(),
-			Hint: "before the first bind, pass the bind link as --url (https://<webhook>/bind?token=...). The webhook writes it to its logs: open /bind once, then look for the [bind] line"}
+			Hint: "before the first bind, pass --url https://<webhook>/bind?token=<token>. The webhook writes the token to its logs: open /bind once, then look for the [bind] line"}
 	}
 	if err != nil {
 		return &clierr.CLIError{Kind: clierr.KindUser, Command: cmd.CommandPath(), Message: err.Error()}

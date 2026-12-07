@@ -16,7 +16,7 @@ import { MemoryReplayGuard } from "../adapters/replay/memory.ts";
 import { configFromEnv } from "./config.ts";
 import { runStartup } from "./startup.ts";
 import { isBound } from "../modules/bindState.ts";
-import { bindLink } from "../modules/bindToken.ts";
+import { bindLogLine } from "../modules/bindToken.ts";
 import { refreshDueTokens } from "../core/protocol/oauthRefresh.ts";
 import { pruneAudit } from "../core/protocol/retention.ts";
 
@@ -41,8 +41,7 @@ async function main(): Promise<void> {
   // Before the first bind, give the operator the bind link (bindToken.ts).
   // Container logs are visible to the operator only.
   if (!(await isBound(storage))) {
-    const base = ctx.config.externalUrl ?? "https://<your-webhook-url>";
-    console.log(`[bind] This webhook is not bound yet. Open this bind link to connect it: ${await bindLink(ctx, base)}`);
+    console.log(await bindLogLine(ctx));
   }
 
   // Audit retention: shortly after start, then hourly.

@@ -19,7 +19,7 @@ import { WEBHOOK_VERSION } from "../core/protocol/types.ts";
 import { readJsonBody } from "../core/middleware/body.ts";
 import { sendError } from "../core/middleware/respond.ts";
 import { claimFirstBind, isBound, markBound } from "./bindState.ts";
-import { bindLink, bindTokenMatches } from "./bindToken.ts";
+import { bindLogLine, bindTokenMatches } from "./bindToken.ts";
 import { pageHead, escapeHtml } from "./pageChrome.ts";
 import { resolveExternalUrl, resolveFrontend, seedFix } from "./webhookLinks.ts";
 import { BIND_CODES_COLLECTION } from "../runtime/context.ts";
@@ -123,8 +123,8 @@ const BIND_TOKEN_PAGE = (externalUrl: string, tv: string | undefined) => `<!doct
 <h1>Prove that you own this webhook</h1>
 <p>This webhook (<code>${escapeHtml(externalUrl)}</code>) is not connected yet. Before
 the first connection, it asks for its bind token, so that only you can connect it.</p>
-<p>The webhook just wrote its bind link to its logs. Open that link, or paste the
-token below.</p>
+<p>The webhook just wrote its bind token to its logs. Copy the token from that
+line and paste it below.</p>
 <ul>
 <li><strong>Cloudflare Workers:</strong> open the dashboard, then <strong>Workers &amp; Pages</strong>,
 this worker, <strong>Logs</strong>. Or run <code>npx wrangler tail</code> and reload this page.</li>
@@ -271,11 +271,11 @@ export function exchangeModule(): FeatureModule {
         // token, log the bind link (operator-only logs) and ask for it.
         const providedToken = c.req.query("token") ?? c.req.header("x-tv-bind-token");
         if (access === "unbound" && !(await bindTokenMatches(ctx, providedToken))) {
-          const tv = c.req.query("tv");
-          console.log(
-            `[bind] This webhook is not bound yet. Open this bind link to connect it: ${await bindLink(ctx, externalUrl, tv)}`,
-          );
-          return c.html(BIND_TOKEN_PAGE(externalUrl, tv), 401);
+          // The log line is built from trusted values only. The request's Host,
+          // x-forwarded-host and tv are the caller's: in a logged link they
+          // would send the operator, and the token, to the caller's host.
+          console.log(await bindLogLine(ctx));
+          return c.html(BIND_TOKEN_PAGE(externalUrl, c.req.query("tv")), 401);
         }
         const frontend = resolveFrontend(c, ctx.config);
         const code = await issueCode(ctx.storage);
