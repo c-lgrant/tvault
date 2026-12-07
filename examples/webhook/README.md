@@ -10,8 +10,7 @@ two runtimes:
 
 Token Vault holds policy and identity; **this webhook holds the credentials**.
 The control plane never sees your encryption key. This is the maintained
-reference; the Python example in [`../webhook-ngrok/`](../webhook-ngrok/) is
-legacy and does not implement the current spec.
+reference.
 
 ## Project structure
 
