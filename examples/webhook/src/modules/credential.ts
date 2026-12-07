@@ -51,19 +51,20 @@ export function credentialModule(): FeatureModule {
           // concurrently; nothing is decrypted or returned until the nonce check
           // has passed.
           const payload = await verifyTicketSignature(ticket, secret);
-          let storedDoc = await readAfterReplayChecks(
-            [consumeTicketNonce(payload, ctx.replay)],
-            // Raw read: the TOTP-heal wrapper can write, and nothing may be
-            // written until the replay, purpose and service checks have passed.
-            (ctx.rawStorage ?? ctx.storage).get("tokens", service),
-          );
-
+          // Purpose and service before the nonce (spec 2.12.1): a ticket made
+          // for another endpoint is refused without using up its nonce.
           if (!CREDENTIAL_PURPOSES.has(payload.pur)) {
             return sendError(c, ticketInvalid(`Invalid ticket purpose for this endpoint: '${payload.pur}'`), cors);
           }
           if (payload.svc !== service) {
             return sendError(c, ticketInvalid(`Ticket is for service '${payload.svc}', not '${service}'`), cors);
           }
+          let storedDoc = await readAfterReplayChecks(
+            [consumeTicketNonce(payload, ctx.replay)],
+            // Raw read: the TOTP-heal wrapper can write, and nothing may be
+            // written until the replay check has passed.
+            (ctx.rawStorage ?? ctx.storage).get("tokens", service),
+          );
 
           if (!storedDoc) {
             return sendError(c, tokenNotFound(`No token stored for service '${service}'`), cors);
@@ -91,7 +92,7 @@ export function credentialModule(): FeatureModule {
           // does the refreshing. A person's own reveal (user_reveal) keeps the field.
           if (payload.pur === "agent_credential") delete token.refreshToken;
 
-          return c.json({ token }, 200, cors);
+          return c.json({ token }, 200, { ...cors, "Cache-Control": "no-store" });
         } catch (e) {
           return sendError(c, e, cors);
         }
