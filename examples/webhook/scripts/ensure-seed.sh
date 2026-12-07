@@ -20,12 +20,18 @@ set -eu
 # first bind, /bind asks for the bind token, which is derived from the seed
 # (src/modules/bindToken.ts), so the first deploy log carries the link. The
 # seed stays in this shell and goes to wrangler and node on stdin only.
+# The link works until the first bind. If other people can read your build
+# log, set TV_BIND_PRINT_LINK=false and take the token from the worker's logs.
 put_new_seed() {
   seed=$(openssl rand -hex 32)
   printf "%s" "$seed" | wrangler secret put TV_WEBHOOK_SEED $name_arg
-  if [ -n "${WEBHOOK_URL:-}" ] && command -v node >/dev/null 2>&1; then
+  if [ "${TV_BIND_PRINT_LINK:-true}" != "false" ] && [ -n "${WEBHOOK_URL:-}" ] && command -v node >/dev/null 2>&1; then
     link=$(printf "%s" "$seed" | node "$(dirname "$0")/bind-link.mjs" "$WEBHOOK_URL" || true)
-    [ -n "$link" ] && echo "ensure-seed: bind link (open it to connect this webhook; it works until the first bind): $link"
+    if [ -n "$link" ]; then
+      echo "ensure-seed: bind link (open it to connect this webhook; it works until the first bind): $link"
+    else
+      echo "ensure-seed: could not make the bind link. Open /bind and take the token from the worker's logs."
+    fi
   fi
   seed=""
 }

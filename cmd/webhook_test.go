@@ -70,7 +70,9 @@ func TestSplitBindLink(t *testing.T) {
 		{"wh.example.com/", "https://wh.example.com", ""},
 		{"https://wh.example.com/bind?token=abc&tv=https%3A%2F%2Ftv", "https://wh.example.com", "abc"},
 		{"https://wh.example.com/sub/bind?token=abc", "https://wh.example.com/sub", "abc"},
-		{"https://wh.example.com/bind", "https://wh.example.com", ""},
+		{"https://wh.example.com/hooks/bind", "https://wh.example.com/hooks/bind", ""},
+		{"https://wh.example.com/bind?tv=https%3A%2F%2Ftv", "https://wh.example.com", ""},
+		{"https://wh.example.com/bind?token=a%zz", "https://wh.example.com/bind?token=a%zz", ""},
 	}
 	for _, c := range cases {
 		u, tok := splitBindLink(c.in)

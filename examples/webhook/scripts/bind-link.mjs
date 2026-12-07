@@ -8,6 +8,9 @@
 // first deploy prints the link. The derivation must match bindToken.ts and
 // seedDerived.ts; test/scripts/bind-link.test.ts checks that.
 
+import { realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
 const INFO_ENCRYPTION_KEY = "tv-webhook:encryption-key:v1";
 const INFO_BIND_TOKEN = "tv-webhook:bind-token:v1";
 
@@ -44,4 +47,8 @@ async function main() {
   console.log(`${base.replace(/\/$/, "")}/bind?${qs.toString()}`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+// Run main() only when node runs this file, not when a test imports it. Compare
+// real paths as file URLs, so a path with a space, a non-ASCII character or a
+// symlink still matches.
+const invoked = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : "";
+if (invoked === pathToFileURL(realpathSync(fileURLToPath(import.meta.url))).href) await main();

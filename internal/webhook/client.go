@@ -34,7 +34,12 @@ func FetchRegisterURL(hc *http.Client, webhookURL, bindToken string) (*RegisterI
 	if bindToken != "" {
 		req.Header.Set("x-tv-bind-token", bindToken)
 	}
-	resp, err := hc.Do(req)
+	// Never follow a redirect: Go would send the bind token header on to the
+	// new address, which can be another host or plain http. A redirect then
+	// ends as a non-200 answer below.
+	noRedirect := *hc
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := noRedirect.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("reaching webhook: %w", err)
 	}

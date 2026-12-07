@@ -41,7 +41,8 @@ async function main(): Promise<void> {
   // Before the first bind, give the operator the bind link (bindToken.ts).
   // Container logs are visible to the operator only.
   if (!(await isBound(storage))) {
-    console.log(await bindLogLine(ctx));
+    const line = await bindLogLine(ctx);
+    if (line) console.log(line);
   }
 
   // Audit retention: shortly after start, then hourly.

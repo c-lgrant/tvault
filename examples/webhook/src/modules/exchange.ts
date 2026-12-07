@@ -113,7 +113,7 @@ exchange — your encryption key never leaves this server.</p>
 Only continue if this is your own Token Vault instance — the site you continue to
 receives a one-time code that completes the key exchange.</p>
 <p class="muted">Seed source: Workers Secret (hardened) — HKDF-derived in memory, never persisted.</p>
-<a class="btn" href="${regUrl}">Connect to Token Vault</a>
+<a class="btn" href="${escapeHtml(regUrl)}">Connect to Token Vault</a>
 </body></html>`;
 
 // Shown before the first bind when /bind has no valid bind token. The webhook
@@ -267,14 +267,26 @@ export function exchangeModule(): FeatureModule {
         if (!(await ctx.secrets.isConfigured())) {
           return c.html(SETUP_PAGE(externalUrl), 503);
         }
+        // The URL of these pages can hold the bind token, and the page holds a
+        // one-time code: never cache them, never send them in a Referer.
+        c.header("Cache-Control", "no-store");
+        c.header("Referrer-Policy", "no-referrer");
+        c.header(
+          "Content-Security-Policy",
+          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        );
         // Before the first bind, only the operator gets a code. Without the
-        // token, log the bind link (operator-only logs) and ask for it.
-        const providedToken = c.req.query("token") ?? c.req.header("x-tv-bind-token");
-        if (access === "unbound" && !(await bindTokenMatches(ctx, providedToken))) {
+        // token, log it (operator-only logs) and ask for it.
+        if (
+          access === "unbound" &&
+          !(await bindTokenMatches(ctx, c.req.query("token"))) &&
+          !(await bindTokenMatches(ctx, c.req.header("x-tv-bind-token")))
+        ) {
           // The log line is built from trusted values only. The request's Host,
           // x-forwarded-host and tv are the caller's: in a logged link they
           // would send the operator, and the token, to the caller's host.
-          console.log(await bindLogLine(ctx));
+          const line = await bindLogLine(ctx);
+          if (line) console.log(line);
           return c.html(BIND_TOKEN_PAGE(externalUrl, c.req.query("tv")), 401);
         }
         const frontend = resolveFrontend(c, ctx.config);

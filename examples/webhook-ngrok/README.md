@@ -1,4 +1,4 @@
-> **Legacy example. It does not implement webhook spec 2.10.0. Use [`examples/webhook`](../webhook) instead.**
+> **Legacy example. It does not implement webhook spec 2.10.0 or later. It also gives a bind code to any caller before the first bind (spec 2.13.0 requires a bind token). Do not expose it to the internet. Use [`examples/webhook`](../webhook) instead.**
 
 # Token Vault Webhook (ngrok)
 

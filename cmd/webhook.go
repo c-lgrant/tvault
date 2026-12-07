@@ -65,10 +65,17 @@ func normalizeWebhookURL(s string) string {
 func splitBindLink(raw string) (string, string) {
 	s := normalizeWebhookURL(raw)
 	u, err := url.Parse(s)
-	if err != nil || u.RawQuery == "" && !strings.HasSuffix(u.Path, "/bind") {
+	if err != nil {
 		return s, ""
 	}
-	token := u.Query().Get("token")
+	// A bind link is /bind with a token or tv query. Anything else stays as
+	// given: a webhook may live under a path that ends in /bind. A malformed
+	// query is not a bind link, so it cannot give a silently empty token.
+	q, qerr := url.ParseQuery(u.RawQuery)
+	if qerr != nil || (!q.Has("token") && !q.Has("tv")) || !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/bind") {
+		return s, ""
+	}
+	token := q.Get("token")
 	u.RawQuery = ""
 	u.Fragment = ""
 	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/bind")

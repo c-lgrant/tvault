@@ -89,8 +89,11 @@ export function configFromEnv(get: Getenv): WebhookConfig {
   const bindToken = get("TV_BIND_TOKEN")?.trim();
   // A short token can be guessed, and it is the only check before the first
   // bind. Stop at start rather than accept it.
-  if (bindToken && bindToken.length < 16) {
-    throw new Error("TV_BIND_TOKEN must be at least 16 characters. Generate one with: openssl rand -hex 16");
+  // URL-safe characters only, so the token works as written in /bind?token=.
+  if (bindToken && (bindToken.length < 16 || !/^[A-Za-z0-9_-]+$/.test(bindToken))) {
+    throw new Error(
+      "TV_BIND_TOKEN must be at least 16 characters of A-Z, a-z, 0-9, _ or -. Generate one with: openssl rand -hex 16",
+    );
   }
   const tvRefreshEnabled = get("TV_REFRESH_ENABLED")?.trim().toLowerCase() === "true";
 

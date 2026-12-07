@@ -39,12 +39,29 @@ export async function bindTokenMatches(
   return constantTimeEqual(await sha256Hex(provided), await sha256Hex(expected));
 }
 
+// At most one "[bind]" line per isolate per interval: any caller can open /bind.
+const LOG_INTERVAL_MS = 10_000;
+let lastLogAt = Number.NEGATIVE_INFINITY;
+
+/** Tests only: let the next bindLogLine call write a line again. */
+export function resetBindLogThrottle(): void {
+  lastLogAt = Number.NEGATIVE_INFINITY;
+}
+
 /**
- * The "[bind]" log line for the operator. Built from trusted values only: the
- * token, and the configured EXTERNAL_URL when set. Never from request headers
- * or query parameters, which the caller controls.
+ * The "[bind]" log line for the operator, or null when a line was written in
+ * the last 10 s. Built from trusted values only: the token, and the configured
+ * EXTERNAL_URL when set. Never from request headers or query parameters, which
+ * the caller controls. An operator-set TV_BIND_TOKEN is never logged: the
+ * operator already holds it.
  */
-export async function bindLogLine(ctx: Pick<RuntimeContext, "config" | "secrets">): Promise<string> {
+export async function bindLogLine(ctx: Pick<RuntimeContext, "config" | "secrets">): Promise<string | null> {
+  const now = Date.now();
+  if (now - lastLogAt < LOG_INTERVAL_MS) return null;
+  lastLogAt = now;
+  if (ctx.config.bindToken) {
+    return "[bind] This webhook is not bound yet. To connect it, paste your TV_BIND_TOKEN on the /bind page.";
+  }
   const token = await bindToken(ctx);
   const path = `/bind?${new URLSearchParams({ token }).toString()}`;
   const open = ctx.config.externalUrl

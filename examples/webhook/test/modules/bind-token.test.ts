@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/core/app.ts";
 import { exchangeModule } from "../../src/modules/exchange.ts";
 import { markBound } from "../../src/modules/bindState.ts";
-import { bindToken } from "../../src/modules/bindToken.ts";
+import { bindToken, resetBindLogThrottle } from "../../src/modules/bindToken.ts";
 import { seedDerivedSecrets } from "../../src/adapters/secrets/seedDerived.ts";
 import { BIND_CODES_COLLECTION } from "../../src/runtime/context.ts";
 import { configFromEnv } from "../../src/runtime/config.ts";
@@ -14,7 +14,14 @@ import { makeContext, TEST_BIND_TOKEN } from "../conformance/_harness.ts";
 const secret = crypto.getRandomValues(new Uint8Array(32)) as Uint8Array<ArrayBuffer>;
 const HOST = { "x-forwarded-host": "wh.example" };
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetBindLogThrottle();
+});
+
+function logLines(log: { mock: { calls: unknown[][] } }): string[] {
+  return log.mock.calls.map((c) => String(c[0])).filter((l) => l.startsWith("[bind]"));
+}
 
 function setup(bindTokenValue?: string) {
   const ctx = makeContext({ hmacSecret: secret, ...(bindTokenValue !== undefined ? { bindToken: bindTokenValue } : {}) });
@@ -26,40 +33,80 @@ async function codeCount(ctx: ReturnType<typeof makeContext>): Promise<number> {
 }
 
 describe("/bind before the first bind", () => {
-  it("without the token: 401 page, no code, and the bind link is logged", async () => {
+  it("without the token: 401 page, no code, no cache, no referrer, and the derived token is logged", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const { ctx, app } = setup();
+    const { ctx, app } = setup("");
+    const token = await bindToken(ctx);
     const res = await app.request("https://wh.example/bind?tv=https://tokenvault.test", { headers: HOST });
     expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
     const html = await res.text();
     expect(html).toContain("Prove that you own this webhook");
     expect(html).not.toContain("/vault/webhook-bind");
-    expect(html).not.toContain(TEST_BIND_TOKEN);
+    expect(html).not.toContain(token);
     expect(await codeCount(ctx)).toBe(0);
-    const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[bind]"));
-    expect(line).toContain(`Bind token: ${TEST_BIND_TOKEN} `);
-    expect(line).toContain(`/bind?token=${TEST_BIND_TOKEN} on your webhook's URL`);
+    const [line] = logLines(log);
+    expect(line).toContain(`Bind token: ${token} `);
+    expect(line).toContain(`/bind?token=${token} on your webhook's URL`);
+  });
+
+  it("never logs an operator-set TV_BIND_TOKEN", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { app } = setup();
+    await app.request("https://wh.example/bind", { headers: HOST });
+    const [line] = logLines(log);
+    expect(line).toContain("paste your TV_BIND_TOKEN");
+    expect(line).not.toContain(TEST_BIND_TOKEN);
+  });
+
+  it("writes at most one line per 10 s", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { app } = setup("");
+    for (let i = 0; i < 5; i++) await app.request("https://wh.example/bind", { headers: HOST });
+    expect(logLines(log)).toHaveLength(1);
   });
 
   it("builds the log line from trusted values only, never the request's host or tv", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    const { ctx, app } = setup();
+    const { app } = setup("");
     await app.request("https://wh.example/bind?tv=https://evil.example", {
       headers: { "x-forwarded-host": "evil.example", host: "evil.example" },
     });
-    let line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[bind]"));
+    let [line] = logLines(log);
     expect(line).toBeDefined();
     expect(line).not.toContain("evil");
     // With EXTERNAL_URL configured, the line carries the full link on that URL.
     log.mockClear();
-    const withUrl = makeContext({ hmacSecret: secret });
+    resetBindLogThrottle();
+    const withUrl = makeContext({ hmacSecret: secret, bindToken: "" });
     withUrl.config.externalUrl = "https://wh.real";
     await createApp(withUrl, [exchangeModule()]).request("https://wh.example/bind", {
       headers: { "x-forwarded-host": "evil.example" },
     });
-    line = log.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith("[bind]"));
-    expect(line).toContain(`open https://wh.real/bind?token=${TEST_BIND_TOKEN}`);
+    [line] = logLines(log);
+    expect(line).toContain(`open https://wh.real/bind?token=${await bindToken(withUrl)}`);
     expect(line).not.toContain("evil");
+  });
+
+  it("accepts the token in the header even when the query holds another value", async () => {
+    const { app } = setup();
+    const res = await app.request("https://wh.example/bind?token=", {
+      headers: { ...HOST, "x-tv-bind-token": TEST_BIND_TOKEN },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("does not let a quote in tv break out of the Connect link", async () => {
+    const { app } = setup();
+    const res = await app.request(
+      `https://wh.example/bind?token=${TEST_BIND_TOKEN}&tv=${encodeURIComponent('https://a"onmouseover="x.example')}`,
+      { headers: HOST },
+    );
+    const html = await res.text();
+    expect(html).not.toContain('"onmouseover');
+    expect(html).toContain("Binding to: <code>https://tokenvault.test</code>");
   });
 
   it("keeps the request's tv in the token form, so the paste flow binds to it", async () => {
@@ -137,6 +184,10 @@ describe("TV_BIND_TOKEN", () => {
 
   it("stops the webhook at start when shorter than 16 characters", () => {
     expect(() => configFromEnv(env("short"))).toThrow("at least 16 characters");
+  });
+
+  it("stops the webhook at start when it holds a character that is not URL-safe", () => {
+    expect(() => configFromEnv(env("abcdefghijklmnop+/="))).toThrow("A-Z, a-z, 0-9");
   });
 
   it("counts an empty value as unset", () => {

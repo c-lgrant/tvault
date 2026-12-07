@@ -43,7 +43,8 @@ Then bind:
    the bind link (`ensure-seed: bind link ...`) in the build log. Otherwise,
    open `/bind`: the webhook writes the token to its logs (dashboard **Workers &
    Pages** > this worker > **Logs**, or `npx wrangler tail`). Copy it from the
-   line that starts with `[bind]` and paste it on the page.
+   line that starts with `[bind]` and paste it on the page. If other people can
+   read your build log, set the build variable `TV_BIND_PRINT_LINK=false`.
 6. **Bind to Token Vault** — on `/bind`, click **Connect**. It mints a one-time
    code and redirects to Token Vault's `/vault/webhook-bind`, which calls
    `POST /v1/exchange` to fetch the HMAC secret and verifies its hash. Done — the

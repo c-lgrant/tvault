@@ -47,6 +47,25 @@ func TestFetchRegisterURLBindToken(t *testing.T) {
 	}
 }
 
+func TestFetchRegisterURLDoesNotFollowRedirects(t *testing.T) {
+	var leaked string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked = r.Header.Get("x-tv-bind-token")
+		w.Write([]byte(`{"registrationUrl":"https://tv/x?hmac_hash=H","code":"c1","expiresIn":300,"webhookUrl":"https://wh"}`))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/register-url", http.StatusFound)
+	}))
+	defer srv.Close()
+	if _, err := FetchRegisterURL(srv.Client(), srv.URL, "tok-1234567890abcdef"); err == nil {
+		t.Error("a redirect should end as an error")
+	}
+	if leaked != "" {
+		t.Errorf("the bind token reached the redirect target: %q", leaked)
+	}
+}
+
 func TestFetchRegisterURLIncomplete(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"registrationUrl":"https://x/?code=c1","code":"","webhookUrl":""}`))
