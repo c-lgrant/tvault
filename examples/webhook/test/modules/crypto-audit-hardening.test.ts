@@ -190,6 +190,27 @@ describe("bind races", () => {
     expect(statuses.filter((s) => s === 410)).toHaveLength(1);
   });
 
+  it("an exchange let in while unbound gets 403 if another exchange bound first", async () => {
+    const ctx = await fsContext();
+    const app = createApp(ctx, [exchangeModule()]);
+    const code = await issueCode(app);
+    // Another exchange binds after this request's access check: the first
+    // read of bind_state sees nothing, but the stored flag is already set.
+    await ctx.storage.set("meta", "bind_state", { bound: true, boundAt: 1 });
+    const realGet = ctx.storage.get.bind(ctx.storage);
+    let firstRead = true;
+    ctx.storage.get = async (collection, key) => {
+      if (collection === "meta" && key === "bind_state" && firstRead) {
+        firstRead = false;
+        return null;
+      }
+      return realGet(collection, key);
+    };
+    const res = await exchange(app, code);
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain("hmacSecret");
+  });
+
   it("two codes cannot both complete the first bind", async () => {
     const app = createApp(await fsContext(), [exchangeModule()]);
     const [a, b] = [await issueCode(app), await issueCode(app)];

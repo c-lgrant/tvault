@@ -37,6 +37,17 @@ async function guardBound(
   c: Context<AppEnv>,
   ctx: RuntimeContext,
 ): Promise<Response | null> {
+  const access = await bindAccess(c, ctx);
+  return access instanceof Response ? access : null;
+}
+
+// Why the caller may proceed: the webhook was unbound when checked, or the
+// caller gave the admin secret. /v1/exchange needs the reason, because a
+// second read of the bind state can change between the check and the write.
+async function bindAccess(
+  c: Context<AppEnv>,
+  ctx: RuntimeContext,
+): Promise<Response | "unbound" | "admin"> {
   if (await isBound(ctx.storage)) {
     const provided = c.req.header("x-tv-admin-secret") ?? "";
     const expected = ctx.config.adminSecret ?? "";
@@ -56,8 +67,9 @@ async function guardBound(
         : "Webhook already bound and no admin secret is configured, so it is permanently sealed. Set TV_ADMIN_SECRET and redeploy to re-bind.";
       return sendError(c, forbidden(message));
     }
+    return "admin";
   }
-  return null;
+  return "unbound";
 }
 // Internal collection for one-time bind codes. Underscore-prefixed so it never
 // collides with a real credential collection; TV never lists it. The name lives
@@ -173,8 +185,8 @@ export function exchangeModule(): FeatureModule {
       });
 
       app.post("/v1/exchange", async (c) => {
-        const blocked = await guardBound(c, ctx);
-        if (blocked) return blocked;
+        const access = await bindAccess(c, ctx);
+        if (access instanceof Response) return access;
         const body = readJsonBody(c);
         const code = typeof body.code === "string" ? body.code : "";
         if (!code) return sendError(c, invalidRequest("Missing 'code'"));
@@ -190,10 +202,11 @@ export function exchangeModule(): FeatureModule {
         // exchange.
         const secret = await ctx.secrets.hmacSecret();
         const webhookId = await ctx.secrets.webhookId();
-        // guardBound let this request through, so the webhook is unbound or
-        // the caller gave the admin secret. A first bind claims the seal with
-        // an atomic insert: of two exchanges with two valid codes, one wins.
-        if (await isBound(ctx.storage)) {
+        // Use the reason from the access check, not a second read of the bind
+        // state: another exchange can bind between the two. A caller with the
+        // admin secret rebinds. A caller let in because the webhook was
+        // unbound must win the atomic first-bind insert.
+        if (access === "admin") {
           await markBound(ctx.storage);
         } else if (!(await claimFirstBind(ctx.storage))) {
           return sendError(c, forbidden("Webhook already bound by another exchange."));
