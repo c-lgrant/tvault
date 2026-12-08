@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.21.0](https://github.com/c-lgrant/tvault/compare/v0.20.0...v0.21.0) (2026-12-08)
+
+
+### Features
+
+* **webhook:** require a bind token before the first bind ([40631fc](https://github.com/c-lgrant/tvault/commit/40631fc9fc3cbd8b9c93694fa0cf0e3b8b0acb9d))
+* **webhook:** require a bind token before the first bind ([d2abd47](https://github.com/c-lgrant/tvault/commit/d2abd47ac33bee49a26c98317ba5f74132068310))
+
+
+### Bug Fixes
+
+* **webhook:** build the [bind] log line from trusted values only ([32fb958](https://github.com/c-lgrant/tvault/commit/32fb958df88ff6f6064e94d099e8bd78e118f524))
+* **webhook:** close promotion review findings on bind pages ([e1bf549](https://github.com/c-lgrant/tvault/commit/e1bf549e4bd48d4ed59e186cf4aee7eea8deb4f5))
+* **webhook:** close promotion review findings on bind pages ([56bb024](https://github.com/c-lgrant/tvault/commit/56bb0246dc6937d9d0950de44024680866534081))
+* **webhook:** close review findings on the bind token ([abf80a8](https://github.com/c-lgrant/tvault/commit/abf80a8ab12d723d536469341202819f3a5b6771))
+* **webhook:** decide rebind from the access check, not a second bind-state read ([113881c](https://github.com/c-lgrant/tvault/commit/113881cf2bcc1237a0e695ab9902af675092c164))
+* **webhook:** harden ticket checks, bind races and proxy upstreams ([c9aa2a6](https://github.com/c-lgrant/tvault/commit/c9aa2a653f3af1184bc334b406ba5c66894bf165))
+* **webhook:** harden ticket checks, bind races and proxy upstreams ([385b063](https://github.com/c-lgrant/tvault/commit/385b0636b820828214fb801d26b6b9bdaf4d3afa))
+* **webhook:** no-store on secret responses, safer bind fallback, document new limits ([ce216a7](https://github.com/c-lgrant/tvault/commit/ce216a72624003999dd7265251900dce40577505))
+
 ## [0.20.0](https://github.com/c-lgrant/tvault/compare/v0.19.0...v0.20.0) (2026-11-20)
 
 
