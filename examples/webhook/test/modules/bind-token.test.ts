@@ -159,6 +159,17 @@ describe("/v1/register-url before the first bind", () => {
     expect(viaHeader.status).toBe(200);
     const viaQuery = await app.request(`https://wh.example/v1/register-url?token=${TEST_BIND_TOKEN}`, { headers: HOST });
     expect(viaQuery.status).toBe(200);
+    expect(viaQuery.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("sends no-store and no-referrer on the setup page too, before a seed exists", async () => {
+    const ctx = makeContext({ hmacSecret: secret });
+    ctx.secrets.isConfigured = async () => false;
+    const app = createApp(ctx, [exchangeModule()]);
+    const res = await app.request(`https://wh.example/bind?token=${TEST_BIND_TOKEN}`, { headers: HOST });
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
   });
 });
 
