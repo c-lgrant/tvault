@@ -15,6 +15,8 @@ import { FileSecretProvider } from "../adapters/secrets/fileSecret.ts";
 import { MemoryReplayGuard } from "../adapters/replay/memory.ts";
 import { configFromEnv } from "./config.ts";
 import { runStartup } from "./startup.ts";
+import { isBound } from "../modules/bindState.ts";
+import { bindLogLine } from "../modules/bindToken.ts";
 import { refreshDueTokens } from "../core/protocol/oauthRefresh.ts";
 import { pruneAudit } from "../core/protocol/retention.ts";
 
@@ -36,6 +38,12 @@ async function main(): Promise<void> {
   const port = Number(process.env.PORT) || 8080;
   serve({ fetch: app.fetch, port, hostname: "0.0.0.0" });
   console.log(`tv-webhook (node) listening on :${port} — webhookId=${await secrets.webhookId()}`);
+  // Before the first bind, give the operator the bind link (bindToken.ts).
+  // Container logs are visible to the operator only.
+  if (!(await isBound(storage))) {
+    const line = await bindLogLine(ctx);
+    if (line) console.log(line);
+  }
 
   // Audit retention: shortly after start, then hourly.
   const prune = () => void pruneAudit(ctx).catch(() => console.error("[retention] audit prune failed"));

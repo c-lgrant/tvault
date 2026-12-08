@@ -29,7 +29,10 @@ export function resolveFrontend(c: Context<AppEnv>, config: WebhookConfig): stri
     try {
       const u = new URL(tv);
       const isLocalhost = u.hostname === "localhost" || u.hostname === "127.0.0.1";
-      if (u.protocol === "https:" || (u.protocol === "http:" && isLocalhost)) {
+      // A plain DNS name or IPv4 address only: a WHATWG host may hold quotes
+      // and other characters that do not belong in an HTML attribute.
+      const plainHost = /^[a-z0-9.-]+$/.test(u.hostname) && (u.port === "" || /^\d+$/.test(u.port));
+      if (plainHost && (u.protocol === "https:" || (u.protocol === "http:" && isLocalhost))) {
         return `${u.protocol}//${u.host}`;
       }
     } catch {

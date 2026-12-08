@@ -16,7 +16,7 @@ import {
   tokenNotFound,
   totpFailed,
 } from "../../core/protocol/errors.ts";
-import { verifyTicket } from "../../core/protocol/tickets.ts";
+import { consumeTicketNonce, verifyTicketSignature } from "../../core/protocol/tickets.ts";
 import { readTokenObject } from "../../core/protocol/tokendoc.ts";
 import { assertCreationMatches } from "../../core/protocol/constraints.ts";
 import type { CredentialInterceptor, FeatureModule, InterceptorInput } from "../../core/registry.ts";
@@ -159,14 +159,16 @@ export function totpModule(): FeatureModule {
           if (!service) return sendError(c, invalidRequest("Missing 'service' parameter"), cors);
 
           const secret = await ctx.secrets.hmacSecret();
-          const payload = await verifyTicket(ticket, secret, ctx.replay);
+          const payload = await verifyTicketSignature(ticket, secret);
 
+          // Purpose and service before the nonce (spec 2.12.1).
           if (!TOTP_PURPOSES.has(payload.pur)) {
             return sendError(c, ticketInvalid(`Invalid ticket purpose: '${payload.pur}'`), cors);
           }
           if (payload.svc !== service) {
             return sendError(c, ticketInvalid(`Ticket is for service '${payload.svc}', not '${service}'`), cors);
           }
+          await consumeTicketNonce(payload, ctx.replay);
 
           const storedDoc = await ctx.storage.get("tokens", service);
           if (!storedDoc) return sendError(c, tokenNotFound(`No token stored for service '${service}'`), cors);
@@ -187,7 +189,7 @@ export function totpModule(): FeatureModule {
           }
 
           const result = await generateTotpCode(totpSecret, token, meta);
-          return c.json(result, 200, cors);
+          return c.json(result, 200, { ...cors, "Cache-Control": "no-store" });
         } catch (e) {
           return sendError(c, e, cors);
         }

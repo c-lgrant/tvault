@@ -26,6 +26,9 @@ services:
       CF_TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN:-}
       # Optional autonomous OAuth refresh: JSON map provider→{clientSecret,…}
       OAUTH_PROVIDERS_JSON: ${OAUTH_PROVIDERS_JSON:-}
+      # Optional: the bind token that /bind asks for before the first bind.
+      # Unset = derived from the webhook's key; the container logs the link.
+      TV_BIND_TOKEN: ${TV_BIND_TOKEN:-}
     volumes:
       - tvwebhook-data:/data
 

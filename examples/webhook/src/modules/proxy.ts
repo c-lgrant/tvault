@@ -111,19 +111,19 @@ export function proxyModule(): FeatureModule {
           // have passed.
           const secret = await ctx.secrets.hmacSecret();
           const payload = await verifyTicketSignature(ticket, secret);
+          // Purpose and service before the nonce (spec 2.12.1).
+          if (payload.pur !== "proxy") return fail(ticketInvalid("Ticket purpose must be 'proxy'"));
+          if (payload.svc !== service) {
+            return fail(ticketInvalid(`Ticket is for service '${payload.svc}', not '${service}'`));
+          }
           const guardRid = c.get("guardRequestId");
           if (!guardRid) throw new Error("request-id replay guard was not installed");
           let storedDoc = await readAfterReplayChecks(
             [guardRid(), consumeTicketNonce(payload, ctx.replay)],
             // Raw read: the TOTP-heal wrapper can write, and nothing may be
-            // written until the replay, purpose and service checks have passed.
+            // written until the replay checks have passed.
             (ctx.rawStorage ?? ctx.storage).get("tokens", service),
           );
-
-          if (payload.pur !== "proxy") return fail(ticketInvalid("Ticket purpose must be 'proxy'"));
-          if (payload.svc !== service) {
-            return fail(ticketInvalid(`Ticket is for service '${payload.svc}', not '${service}'`));
-          }
           // The webhook's own rules for where a credential may go. Checked
           // before the document is decrypted.
           assertOriginAllowed(ctx.config.proxyAllowedOrigins, service, upstreamUrl);
@@ -161,7 +161,10 @@ export function proxyModule(): FeatureModule {
             if (isRoutingHeader(name)) {
               throw invalidRequest("A header template cannot set Host, Forwarded or X-Forwarded-Host");
             }
-            const value = String(template).replaceAll("${TOKEN}", accessToken);
+            // A function replacement: a string one would read "$$", "$&" and
+            // "$'" in the credential as replacement patterns.
+            const token = accessToken;
+            const value = String(template).replaceAll("${TOKEN}", () => token);
             // A credential with a control character (or a non-Latin-1 one) cannot
             // be a header value. Refuse it here with a fixed message: the runtime's
             // own error would quote the value, and it must never leave the webhook.

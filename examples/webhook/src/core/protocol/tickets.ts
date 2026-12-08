@@ -74,6 +74,11 @@ export async function verifyTicketSignature(ticket: string, secret: Bytes): Prom
     throw ticketInvalid("Failed to decode ticket payload");
   }
 
+  // A missing exp counts as expired. A non-numeric exp compares as NaN, and
+  // NaN < now is false, so refuse it outright.
+  if (payload.exp !== undefined && !Number.isInteger(payload.exp)) {
+    throw ticketInvalid("Ticket exp must be an integer");
+  }
   if ((payload.exp ?? 0) < nowSeconds()) {
     throw ticketExpired("Ticket has expired");
   }

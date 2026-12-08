@@ -63,14 +63,20 @@ class StaticSecret implements SecretProvider {
   }
 }
 
+/** The bind token that makeContext configures by default. */
+export const TEST_BIND_TOKEN = "test-bind-token";
+
 export function makeContext(opts: {
   hmacSecret: Bytes;
   encryptionKey?: Bytes;
   denyIps?: string[];
   denyOrigins?: string[];
   adminSecret?: string;
+  /** TV_BIND_TOKEN. Defaults to TEST_BIND_TOKEN; pass "" for the derived token. */
+  bindToken?: string;
 }): RuntimeContext {
   const key = opts.encryptionKey ?? crypto.getRandomValues(new Uint8Array(32));
+  const bindToken = opts.bindToken ?? TEST_BIND_TOKEN;
   const config: WebhookConfig = {
     version: WEBHOOK_VERSION,
     timestampTolerance: 300,
@@ -78,6 +84,7 @@ export function makeContext(opts: {
     denyIps: opts.denyIps ?? [],
     denyOrigins: opts.denyOrigins ?? [],
     ...(opts.adminSecret ? { adminSecret: opts.adminSecret } : {}),
+    ...(bindToken ? { bindToken } : {}),
   };
   return {
     config,

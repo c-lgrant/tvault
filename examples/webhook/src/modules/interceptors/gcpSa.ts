@@ -18,6 +18,18 @@ const DEFAULT_SCOPES = [
 ];
 
 const GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token";
+// Hosts that Google service account keys name as token_uri. Older keys use
+// accounts.google.com.
+const GOOGLE_TOKEN_HOSTS = new Set(["oauth2.googleapis.com", "accounts.google.com", "www.googleapis.com"]);
+
+function isGoogleTokenUri(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && !url.port && GOOGLE_TOKEN_HOSTS.has(url.hostname);
+  } catch {
+    return false;
+  }
+}
 const JWT_BEARER_GRANT = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 const TOKEN_ENDPOINT_TIMEOUT_MS = 10_000;
 
@@ -92,6 +104,10 @@ export async function mintGcpAccessToken(
     throw gcpMintFailed("Service account key is missing private_key/client_email");
   }
   const tokenUri = sa.token_uri || GOOGLE_TOKEN_URI;
+  // The signed assertion is a bearer credential: post it to Google only.
+  if (!isGoogleTokenUri(tokenUri)) {
+    throw gcpMintFailed("Service account token_uri is not a Google token endpoint");
+  }
 
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + 3600;

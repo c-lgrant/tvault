@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -39,7 +40,11 @@ var webhookBindCmd = &cobra.Command{
 	Use:   "bind",
 	Short: "Bind a running webhook to your vault (no browser)",
 	Long: `Fetches the one-time registration code from the webhook at --url and binds
-it to your vault. Deploy the reference webhook first (see examples/webhook).`,
+it to your vault. Deploy the reference webhook first (see examples/webhook).
+
+Before the first bind, the webhook asks for its bind token. Pass the bind link
+as --url (https://<webhook>/bind?token=<token>). The webhook writes the token to
+its logs (a line that starts with [bind]) at start (Node) or when /bind is opened.`,
 	Args: cobra.NoArgs,
 	RunE: runWebhookBind,
 }
@@ -52,6 +57,29 @@ func normalizeWebhookURL(s string) string {
 		s = "https://" + s
 	}
 	return s
+}
+
+// splitBindLink accepts the webhook URL or its bind link
+// (https://wh.example/bind?token=...), and returns the webhook URL and the
+// bind token. A plain URL gives an empty token.
+func splitBindLink(raw string) (string, string) {
+	s := normalizeWebhookURL(raw)
+	u, err := url.Parse(s)
+	if err != nil {
+		return s, ""
+	}
+	// A bind link is /bind with a token or tv query. Anything else stays as
+	// given: a webhook may live under a path that ends in /bind. A malformed
+	// query is not a bind link, so it cannot give a silently empty token.
+	q, qerr := url.ParseQuery(u.RawQuery)
+	if qerr != nil || (!q.Has("token") && !q.Has("tv")) || !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/bind") {
+		return s, ""
+	}
+	token := q.Get("token")
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/bind")
+	return strings.TrimRight(u.String(), "/"), token
 }
 
 // webhookOrigin is the scheme, host and port of raw, lower-cased, with the
@@ -76,7 +104,7 @@ func webhookOrigin(raw string) string {
 
 func runWebhookBind(cmd *cobra.Command, _ []string) error {
 	rawURL, _ := cmd.Flags().GetString("url")
-	whURL := normalizeWebhookURL(rawURL)
+	whURL, bindToken := splitBindLink(rawURL)
 	if whURL == "" {
 		return &clierr.CLIError{Kind: clierr.KindUser, Command: cmd.CommandPath(),
 			Message: "--url is required: the public URL of your running webhook"}
@@ -95,7 +123,11 @@ func runWebhookBind(cmd *cobra.Command, _ []string) error {
 		return &clierr.CLIError{Kind: clierr.KindUser, Command: cmd.CommandPath(),
 			Message: "webhook is not reachable — is it running? " + err.Error()}
 	}
-	info, err := webhook.FetchRegisterURL(webhookHTTP, whURL)
+	info, err := webhook.FetchRegisterURL(webhookHTTP, whURL, bindToken)
+	if errors.Is(err, webhook.ErrBindRefused) {
+		return &clierr.CLIError{Kind: clierr.KindUser, Command: cmd.CommandPath(), Message: err.Error(),
+			Hint: "before the first bind, pass --url https://<webhook>/bind?token=<token>. The webhook writes the token to its logs: open /bind once, then look for the [bind] line"}
+	}
 	if err != nil {
 		return &clierr.CLIError{Kind: clierr.KindUser, Command: cmd.CommandPath(), Message: err.Error()}
 	}
@@ -152,7 +184,7 @@ func runWebhookStatus(cmd *cobra.Command, _ []string) error {
 }
 
 func init() {
-	webhookBindCmd.Flags().String("url", "", "public URL of your running webhook (required)")
+	webhookBindCmd.Flags().String("url", "", "public URL of your running webhook, or its bind link (/bind?token=...) before the first bind (required)")
 	webhookCmd.AddCommand(webhookBindCmd, webhookStatusCmd)
 	rootCmd.AddCommand(webhookCmd)
 }

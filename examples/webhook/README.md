@@ -10,8 +10,7 @@ two runtimes:
 
 Token Vault holds policy and identity; **this webhook holds the credentials**.
 The control plane never sees your encryption key. This is the maintained
-reference; the Python example in [`../webhook-ngrok/`](../webhook-ngrok/) is
-legacy and does not implement the current spec.
+reference.
 
 ## Project structure
 
@@ -61,8 +60,16 @@ TOKENVAULT_IP=<tv-egress-ip> TUNNEL=ngrok docker compose up --build
 CF_TUNNEL_TOKEN=... TUNNEL=cloudflared docker compose up --build
 ```
 
-Then open `https://<your-public-url>/bind` and click through to connect the
-webhook to Token Vault (the one-time HMAC key exchange).
+Then connect the webhook to Token Vault (the one-time HMAC key exchange):
+
+1. Get the bind token. Before the first bind, the webhook asks for it, so that
+   only you can connect the webhook. The container prints it at start:
+   `docker compose logs webhook | grep '\[bind\]'`.
+2. Open `https://<your-public-url>/bind`, paste the token, and click through.
+   Or open `https://<your-public-url>/bind?token=<token>`.
+
+To choose the token yourself, set `TV_BIND_TOKEN`. After the first bind the
+token has no use: the setup endpoints then need `TV_ADMIN_SECRET`.
 
 For pure local development without Docker:
 
@@ -82,12 +89,16 @@ first deploy and reuses it on every push) and the seed Secret. CLI:
 
 ```bash
 wrangler login
-# Set the seed (encrypted, write-only Secret):
-openssl rand -hex 32 | wrangler secret put TV_WEBHOOK_SEED
 # Deploy — with database_id omitted, this auto-provisions the D1 database on the
-# first run and reuses it thereafter (no id to paste into wrangler.toml):
+# first run and reuses it thereafter (no id to paste into wrangler.toml). It also
+# creates the seed Secret if none exists, and then prints the bind link:
+#   ensure-seed: bind link (...): https://<worker>.workers.dev/bind?token=...
 npm run deploy
 ```
+
+Before the first bind, `/bind` asks for the bind token. If you lost the link,
+open `/bind`: the worker writes a `[bind]` line with the token to its logs
+(dashboard **Logs** tab, or `npx wrangler tail`). Paste the token on the page.
 
 See [`deploy/cloudflare/README.md`](deploy/cloudflare/README.md) and
 [`deploy/cloudflare/TUTORIAL.md`](deploy/cloudflare/TUTORIAL.md) for detail.
@@ -217,8 +228,11 @@ press **Verify Connection** in the console so the capability list is re-read.
 - **`/v1/proxy` does not call private addresses.** An upstream on a loopback,
   private or link-local address, `localhost`, a single-label name or a name under
   `.local`, `.internal`, `.lan` or `.home.arpa` gets `403 upstream_not_allowed`.
-  The Node runtime also resolves the name and checks every address. Set
-  `TV_PROXY_ALLOW_PRIVATE=true` if your upstream is on your own network. The
+  The Node runtime also resolves the name and checks every address. A public
+  upstream must use `https://`, because the credential travels in the request;
+  an `http://` one gets `403 upstream_not_allowed`. Set
+  `TV_PROXY_ALLOW_PRIVATE=true` if your upstream is on your own network: this
+  also allows `http://` upstreams. The
   upstream call resolves the name again, so the connection is not pinned to the
   checked address. A `Host`, `Forwarded` or `X-Forwarded-Host` header is never
   sent upstream: a forwarded one is dropped, and a header template that sets one
@@ -232,6 +246,11 @@ press **Verify Connection** in the console so the capability list is re-read.
   no matching entry is refused (`403 upstream_not_allowed`). When it is not set,
   any public origin is called. A value that is not valid stops the webhook at
   start: a list that cannot be read must not mean "allow all".
+- **GCP service account keys mint tokens at Google only.** The signed
+  assertion is a bearer credential, so the webhook sends it only to a
+  `token_uri` on `https://oauth2.googleapis.com`, `https://accounts.google.com`
+  or `https://www.googleapis.com`. A key that names another host fails with
+  `gcp_mint_failed`.
 - **One-shot tickets on Workers are atomic.** Each ticket nonce is one
   insert-if-absent row in D1, so a ticket cannot be used twice in two colos. The
   cron trigger deletes expired rows, and the Worker also deletes them by itself
