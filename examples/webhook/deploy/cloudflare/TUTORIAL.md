@@ -149,7 +149,7 @@ screen are expected and don't block anything.
 
    Before the first bind, the page asks for the bind token. Copy it from the
    worker's logs and paste it on the page: the page writes a `[bind]` line with
-   the token each time it asks. Use the dashboard **Logs** tab or
+   the token when it asks, at most once every 10 seconds. Use the dashboard **Logs** tab or
    `npx wrangler tail`. The first deploy's build log also prints the bind link
    (`ensure-seed: bind link ...`).
 

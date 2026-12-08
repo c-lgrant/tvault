@@ -46,7 +46,7 @@ import {
 } from "../core/protocol/oauthConnect.ts";
 import { assertStoreConstraints } from "../core/protocol/constraints.ts";
 import { postTokenRequest, tokenAuthMethod } from "../core/protocol/oauthRefresh.ts";
-import { verifyTicket } from "../core/protocol/tickets.ts";
+import { consumeTicketNonce, verifyTicketSignature } from "../core/protocol/tickets.ts";
 import { buildEncryptedTokenDocument } from "../core/protocol/tokendoc.ts";
 import type { TicketPayload } from "../core/protocol/types.ts";
 import type { FeatureModule } from "../core/registry.ts";
@@ -98,12 +98,19 @@ async function parseState(
   const secret = await ctx.secrets.hmacSecret();
   let payload: TicketPayload;
   try {
-    payload = await verifyTicket(state, secret, replay, OAUTH_STATE_TTL_SECONDS + 60);
+    payload = await verifyTicketSignature(state, secret);
   } catch (e) {
     if (e instanceof WebhookError && e.code === "ticket_expired") throw new ConnectFailure("state_expired");
     throw new ConnectFailure("state_invalid");
   }
+  // Purpose before the nonce (spec 2.12.1): a ticket made for another
+  // endpoint is refused without using up its nonce.
   if (payload.pur !== OAUTH_CONNECT_PURPOSE) throw new ConnectFailure("state_invalid");
+  try {
+    await consumeTicketNonce(payload, replay, OAUTH_STATE_TTL_SECONDS + 60);
+  } catch {
+    throw new ConnectFailure("state_invalid");
+  }
   const service = typeof payload.svc === "string" ? payload.svc : "";
   const provider = typeof payload.prv === "string" ? payload.prv.toLowerCase() : "";
   if (!service || !provider) throw new ConnectFailure("state_invalid");

@@ -157,6 +157,19 @@ describe("GET /v1/oauth/callback", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refuses a ticket made for another endpoint without using up its nonce", async () => {
+    const s = setup();
+    const fetchMock = stubProvider();
+    const nonce = crypto.randomUUID().replace(/-/g, "");
+    const other = await s.state({ pur: "agent_credential", nonce });
+    expect(resultOf(await s.callback({ code: "c", state: other })).searchParams.get("code")).toBe("state_invalid");
+    // The same nonce still works for a ticket of the right purpose: the
+    // refused one did not record it (spec 2.12.1, purpose before nonce).
+    const real = await s.state({ nonce });
+    expect(resultOf(await s.callback({ code: "c", state: real })).searchParams.get("status")).toBe("ok");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses an expired state", async () => {
     const s = setup();
     stubProvider();

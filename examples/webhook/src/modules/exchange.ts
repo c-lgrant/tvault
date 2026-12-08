@@ -123,8 +123,9 @@ const BIND_TOKEN_PAGE = (externalUrl: string, tv: string | undefined) => `<!doct
 <h1>Prove that you own this webhook</h1>
 <p>This webhook (<code>${escapeHtml(externalUrl)}</code>) is not connected yet. Before
 the first connection, it asks for its bind token, so that only you can connect it.</p>
-<p>The webhook just wrote its bind token to its logs. Copy the token from that
-line and paste it below.</p>
+<p>The webhook writes its bind token to its logs when this page opens, at most
+once every 10 seconds. Copy the token from that line and paste it below. If you
+see no line, wait 10 seconds and reload this page.</p>
 <ul>
 <li><strong>Cloudflare Workers:</strong> open the dashboard, then <strong>Workers &amp; Pages</strong>,
 this worker, <strong>Logs</strong>. Or run <code>npx wrangler tail</code> and reload this page.</li>
@@ -205,12 +206,18 @@ export function exchangeModule(): FeatureModule {
         }
         const code = await issueCode(ctx.storage);
         const hash = await ctx.secrets.hmacSecretHash();
-        return c.json({
-          registrationUrl: buildRegUrl(resolveFrontend(c, ctx.config), code, externalUrl, hash),
-          code,
-          expiresIn: 300,
-          webhookUrl: externalUrl,
-        });
+        // The request URL can hold the bind token, and the answer holds a
+        // one-time code: never cache it.
+        return c.json(
+          {
+            registrationUrl: buildRegUrl(resolveFrontend(c, ctx.config), code, externalUrl, hash),
+            code,
+            expiresIn: 300,
+            webhookUrl: externalUrl,
+          },
+          200,
+          { "Cache-Control": "no-store" },
+        );
       });
 
       app.post("/v1/exchange", async (c) => {
@@ -258,6 +265,15 @@ export function exchangeModule(): FeatureModule {
         // the setup page to unauthenticated callers on a bound-but-broken webhook.
         const access = await bindAccess(c, ctx);
         if (access instanceof Response) return access;
+        // The URL of every /bind page can hold the bind token, and the bind
+        // page holds a one-time code: never cache them, never send them in a
+        // Referer. Set before any page, the setup pages included.
+        c.header("Cache-Control", "no-store");
+        c.header("Referrer-Policy", "no-referrer");
+        c.header(
+          "Content-Security-Policy",
+          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        );
         const externalUrl = resolveExternalUrl(c, ctx.config);
         if (!externalUrl) {
           return c.html("<h1>Webhook misconfigured</h1><p>EXTERNAL_URL is not set.</p>", 500);
@@ -267,14 +283,6 @@ export function exchangeModule(): FeatureModule {
         if (!(await ctx.secrets.isConfigured())) {
           return c.html(SETUP_PAGE(externalUrl), 503);
         }
-        // The URL of these pages can hold the bind token, and the page holds a
-        // one-time code: never cache them, never send them in a Referer.
-        c.header("Cache-Control", "no-store");
-        c.header("Referrer-Policy", "no-referrer");
-        c.header(
-          "Content-Security-Policy",
-          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-        );
         // Before the first bind, only the operator gets a code. Without the
         // token, log it (operator-only logs) and ask for it.
         if (
